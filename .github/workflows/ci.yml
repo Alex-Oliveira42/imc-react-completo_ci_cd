@@ -13,6 +13,9 @@ jobs:
   qualidade:
     name: qualidade
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: imc-react-completo
     steps:
       - name: Obter código
         uses: actions/checkout@v7
@@ -21,6 +24,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: imc-react-completo/package-lock.json
       - name: Instalar dependências do lock
         run: npm ci
       - name: Testes unitários
@@ -45,6 +49,6 @@ jobs:
         with:
           name: relatorio-playwright
           path: |
-            playwright-report/
-            test-results/
+            imc-react-completo/playwright-report/
+            imc-react-completo/test-results/
           if-no-files-found: ignore
