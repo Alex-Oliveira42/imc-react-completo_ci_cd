@@ -7,10 +7,7 @@ const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db = url && anonKey ? createClient(url, anonKey) : null;
 
-function category(bmi) {
-  return bmi < 18.5 ? 'Abaixo do peso' : bmi < 25 ? 'Peso adequado' : bmi < 30 ? 'Sobrepeso'
-    : bmi < 35 ? 'Obesidade grau I' : bmi < 40 ? 'Obesidade grau II' : 'Obesidade grau III';
-}
+
 function validPremium(profile) {
   return ['monthly', 'yearly'].includes(profile?.plan) &&
     !!profile?.plan_expires_at && Date.parse(profile.plan_expires_at) > Date.now();
@@ -126,21 +123,34 @@ function App() {
     if (error) setMessage(error.message);
   }
   async function calculate(event) {
-    event.preventDefault(); setMessage('');
+    event.preventDefault();
+    setMessage('');
     const w = Number(weight.replace(',', '.'));
     const h = Number(height.replace(',', '.'));
-    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || w > 600 || h < 0.5 || h > 2.7) {
-      setMessage('Informe peso e altura válidos (altura em metros).'); return;
-    }
-    const bmi = Number((w / (h * h)).toFixed(2));
-    const classification = category(bmi);
-    setResult({ bmi, category: classification });
-    if (db && session) {
-      const { data, error } = await db.from('bmi_records')
-        .insert({ user_id: session.user.id, weight_kg: w, height_m: h, bmi, category: classification })
-        .select('id,weight_kg,height_m,bmi,category,created_at').single();
-      if (error) setMessage('Não foi possível salvar: ' + error.message);
-      else setHistory(prev => [data, ...prev].slice(0, 100));
+    const usuario = session?.user?.id;
+    setResult(null);
+    try {
+      const response = await fetch('/api/imc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ peso: w, altura: h }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erro || 'Falha no cálculo');
+      if (sessionRef.current?.user?.id !== usuario) return;
+      const bmi = data.imc;
+      const classification = data.situacao;
+      setResult({ bmi, category: classification });
+      if (db && usuario) {
+        const { data: record, error } = await db.from('bmi_records')
+          .insert({ user_id: usuario, weight_kg: w, height_m: h, bmi, category: classification })
+          .select('id,weight_kg,height_m,bmi,category,created_at').single();
+        if (sessionRef.current?.user?.id !== usuario) return;
+        if (error) setMessage('Não foi possível salvar: ' + error.message);
+        else setHistory(prev => [record, ...prev].slice(0, 100));
+      }
+    } catch (error) {
+      setMessage(error.message || 'Não foi possível calcular o IMC.');
     }
   }
   async function checkout(plan) {
@@ -158,22 +168,22 @@ function App() {
     finally { setBusy(false); }
   }
   return <>
-    <header><img src="/icon.svg" alt=""/><span>Meu IMC</span>
+    <header><img src="/icon.svg" alt="" /><span>Meu IMC</span>
       <div className="account">{session ? <>
         <span>{profile?.display_name || session.user.email}</span>
         <button className="subtle" onClick={() => db.auth.signOut()}>Sair</button>
       </> : <button onClick={login}>Entrar com Google</button>}</div>
     </header>
     <div className={'layout ' + (premium ? 'layout--premium' : 'layout--ads')}>
-      {!premium && <Ad side="left"/>}
+      {!premium && <Ad side="left" />}
       <main>
         <section className="hero"><span className="eyebrow">SAÚDE E BEM-ESTAR</span>
           <h1>Calcule seu IMC</h1><p>Informe seu peso e altura para conhecer seu índice de massa corporal.</p>
           {premium && <span className="premium-label">Plano sem anúncios ativo</span>}
         </section>
         <section className="panel"><form onSubmit={calculate}>
-          <label>Peso (kg)<input value={weight} onChange={e => setWeight(e.target.value)} inputMode="decimal" placeholder="Ex.: 72,5" required/></label>
-          <label>Altura (m)<input value={height} onChange={e => setHeight(e.target.value)} inputMode="decimal" placeholder="Ex.: 1,75" required/></label>
+          <label>Peso (kg)<input value={weight} onChange={e => setWeight(e.target.value)} inputMode="decimal" placeholder="Ex.: 72,5" required /></label>
+          <label>Altura (m)<input value={height} onChange={e => setHeight(e.target.value)} inputMode="decimal" placeholder="Ex.: 1,75" required /></label>
           <button className="primary" type="submit">Calcular IMC</button>
         </form>{result && <div className="result"><small>SEU RESULTADO</small>
           <strong>{result.bmi.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
@@ -191,22 +201,22 @@ function App() {
           <div className="plan-grid"><div className={premium ? 'plan-muted' : 'plan-current'}>
             <h3>Com anúncios</h3><strong>Grátis</strong><p>Uso livre com banners demonstrativos.</p>
           </div><div className={premium && profile.plan === 'monthly' ? 'plan-current' : ''}>
-            <h3>Sem anúncios · mensal</h3><strong>R$ 4,90/mês</strong><p>Assinatura recorrente.</p>
-            <button disabled={busy || (premium && profile.plan === 'monthly')} onClick={() => checkout('monthly')}>
-              {premium && profile.plan === 'monthly' ? 'Plano atual' : 'Assinar mensal'}</button>
-          </div><div className={premium && profile.plan === 'yearly' ? 'plan-current' : ''}>
-            <h3>Sem anúncios · anual</h3><strong>R$ 34,90/ano</strong><p>Assinatura recorrente.</p>
-            <button disabled={busy || (premium && profile.plan === 'yearly')} onClick={() => checkout('yearly')}>
-              {premium && profile.plan === 'yearly' ? 'Plano atual' : 'Assinar anual'}</button>
-          </div></div>
+              <h3>Sem anúncios · mensal</h3><strong>R$ 4,90/mês</strong><p>Assinatura recorrente.</p>
+              <button disabled={busy || (premium && profile.plan === 'monthly')} onClick={() => checkout('monthly')}>
+                {premium && profile.plan === 'monthly' ? 'Plano atual' : 'Assinar mensal'}</button>
+            </div><div className={premium && profile.plan === 'yearly' ? 'plan-current' : ''}>
+              <h3>Sem anúncios · anual</h3><strong>R$ 34,90/ano</strong><p>Assinatura recorrente.</p>
+              <button disabled={busy || (premium && profile.plan === 'yearly')} onClick={() => checkout('yearly')}>
+                {premium && profile.plan === 'yearly' ? 'Plano atual' : 'Assinar anual'}</button>
+            </div></div>
           {session && <p className="hint">Para gerenciar ou cancelar a assinatura, contate o suporte do projeto. Portal de autosserviço ainda não implementado.</p>}
         </section>
       </main>
-      {!premium && <Ad side="right"/>}
+      {!premium && <Ad side="right" />}
     </div>
-    {!premium && <div className="mobile-ad"><Ad side="bottom"/></div>}
+    {!premium && <div className="mobile-ad"><Ad side="bottom" /></div>}
     <footer>Meu IMC · Projeto demonstrativo React + Supabase + Stripe</footer>
   </>;
 }
 
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(<App />);
